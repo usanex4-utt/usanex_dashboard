@@ -5,6 +5,7 @@ import {
   User,
   LogOut,
   X,
+  Sparkles,  
 } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/hooks/redux";
 import { logout } from "@/features/auth/authSlice";
@@ -12,6 +13,7 @@ import { useLogoutMutation } from "@/api/adminAuthApi";
 
 const nav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/nexa",      label: "NEXA Knowledge", icon: Sparkles },
   { to: "/sessions", label: "Sessions", icon: ShieldCheck },
   { to: "/profile", label: "Profile", icon: User },
 ];
