@@ -29,6 +29,12 @@ export const dashboardApi = createApi({
     getActivity: builder.query<any, void>({
       query: () => "/api/admin/dashboard/activity",
     }),
+     getUsersList: builder.query<any[], { type: string }>({
+      query: ({ type }) => `/api/admin/dashboard/users/list?type=${type}`,
+    }),
+    getReportsList: builder.query<any[], void>({
+      query: () => "/api/admin/dashboard/reports/list",
+    }),
   }),
 });
 
@@ -38,4 +44,6 @@ export const {
   useGetContentQuery,
   useGetHealthQuery,
   useGetActivityQuery,
+  useGetUsersListQuery, 
+  useGetReportsListQuery,
 } = dashboardApi;

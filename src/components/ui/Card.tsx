@@ -1,14 +1,18 @@
-import { ReactNode } from "react";
+import { ReactNode, HTMLAttributes } from "react";
+
+// 1. HTMLAttributes को एक्सटेंड किया ताकि onClick जैसी प्रॉप्स मिल सकें
+interface CardProps extends HTMLAttributes<HTMLDivElement> {
+  children: ReactNode;
+  className?: string;
+  interactive?: boolean;
+}
 
 export function Card({
   children,
   className = "",
   interactive = false,
-}: {
-  children: ReactNode;
-  className?: string;
-  interactive?: boolean;
-}) {
+  ...rest // 2. बाकी सभी प्रॉप्स (जैसे onClick) यहाँ कलेक्ट होंगी
+}: CardProps) {
   return (
     <div
       className={[
@@ -17,6 +21,7 @@ export function Card({
           "transition-all duration-200 hover:shadow-card-hover hover:-translate-y-0.5",
         className,
       ].join(" ")}
+      {...rest} // 3. प्रॉप्स को div में पास कर दिया
     >
       {children}
     </div>
