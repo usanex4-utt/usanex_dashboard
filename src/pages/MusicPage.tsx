@@ -1,0 +1,230 @@
+// src/pages/MusicPage.tsx
+import { FormEvent, useState } from "react";
+import { Eye, Music, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { useAppDispatch } from "@/hooks/redux";
+import {
+  MUSIC_KEY_STORAGE,
+  MusicTrack,
+  TrackInput,
+  musicApi,
+  useDeleteTrackMutation,
+  useListTracksQuery,
+  useSaveTrackMutation,
+} from "@/api/musicApi";
+
+const LANGUAGES: Record<string, string> = {
+  hi: "Hindi", en: "English", pa: "Punjabi", bho: "Bhojpuri", ta: "Tamil", te: "Telugu",
+  bn: "Bengali", mr: "Marathi", gu: "Gujarati", kn: "Kannada", ml: "Malayalam", ur: "Urdu",
+};
+
+const EMPTY: TrackInput = {
+  title: "", artist: "", language: "hi", genre: "",
+  audio_url: "", cover_url: "", duration_seconds: 0, license: "",
+};
+
+const field =
+  "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
+const primary =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50";
+const iconButton = "rounded-lg p-2 text-slate-400 hover:bg-slate-100";
+
+function errorText(error: unknown): string {
+  const e = error as { status?: unknown; data?: { detail?: string } };
+  if (e?.status === "FETCH_ERROR") return "Music server se connect nahi ho paya. Server chalu hai?";
+  return e?.data?.detail ?? "Kuch galat ho gaya.";
+}
+
+export function MusicPage() {
+  const [key, setKey] = useState(() => sessionStorage.getItem(MUSIC_KEY_STORAGE) ?? "");
+  const [draft, setDraft] = useState("");
+  const dispatch = useAppDispatch();
+
+  const changeKey = (value: string) => {
+    if (value) sessionStorage.setItem(MUSIC_KEY_STORAGE, value);
+    else sessionStorage.removeItem(MUSIC_KEY_STORAGE);
+    dispatch(musicApi.util.resetApiState());
+    setKey(value);
+    setDraft("");
+  };
+
+  if (key) return <Library onForgetKey={() => changeKey("")} />;
+
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); changeKey(draft.trim()); }}
+      className="mx-auto max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6"
+    >
+      <h2 className="text-lg font-semibold text-slate-900">Music admin key daalein</h2>
+      <p className="text-sm text-slate-500">
+        Wahi MUSIC_ADMIN_KEY jo music server par set hai. Ye sirf is browser tab me rehti hai.
+      </p>
+      <input type="password" required value={draft} onChange={(e) => setDraft(e.target.value)} className={field} aria-label="Music admin key" />
+      <button className={`${primary} w-full`}>Open library</button>
+    </form>
+  );
+}
+
+function Library({ onForgetKey }: { onForgetKey: () => void }) {
+  const { data, error, isLoading } = useListTracksQuery();
+  const [save] = useSaveTrackMutation();
+  const [remove] = useDeleteTrackMutation();
+  const [search, setSearch] = useState("");
+  const [language, setLanguage] = useState("");
+  const [editing, setEditing] = useState<MusicTrack | "new" | null>(null);
+  const [actionError, setActionError] = useState("");
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-md space-y-3 rounded-2xl border border-red-200 bg-red-50 p-6">
+        <p className="text-sm text-red-700">{errorText(error)}</p>
+        <button onClick={onForgetKey} className={primary}>Key dobara daalein</button>
+      </div>
+    );
+  }
+
+  const q = search.trim().toLowerCase();
+  const tracks = (data?.tracks ?? []).filter(
+    (t) => (!language || t.language === language) && `${t.title} ${t.artist}`.toLowerCase().includes(q)
+  );
+
+  const run = async (action: () => Promise<unknown>) => {
+    setActionError("");
+    try { await action(); } catch (e) { setActionError(errorText(e)); }
+  };
+
+  const hide = (t: MusicTrack) => {
+    if (confirm(`"${t.title}" delete karein? Users ko nahi dikhega, baad me restore kar sakte hain.`))
+      run(() => remove(t.id).unwrap());
+  };
+
+  const restore = ({ id, ...body }: MusicTrack) =>
+    run(() => save({ id, body: { ...body, is_active: true } }).unwrap());
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <label className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Gaana ya artist dhundein" className={`${field} pl-9`} aria-label="Search" />
+        </label>
+        <select value={language} onChange={(e) => setLanguage(e.target.value)} className={`${field} sm:w-44`} aria-label="Language filter">
+          <option value="">All languages</option>
+          {Object.entries(LANGUAGES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </select>
+        <button onClick={() => setEditing("new")} className={primary}>
+          <Plus className="h-4 w-4" /> Add song
+        </button>
+      </div>
+
+      {actionError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
+
+      <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        {isLoading && <li className="p-6 text-sm text-slate-500">Loading…</li>}
+        {!isLoading && tracks.length === 0 && (
+          <li className="p-6 text-sm text-slate-500">Koi gaana nahi mila. "Add song" se naya daalein.</li>
+        )}
+        {tracks.map((t) => (
+          <li key={t.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
+            <div className={`flex min-w-0 flex-1 items-center gap-3 ${t.is_active ? "" : "opacity-50"}`}>
+              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-50">
+                {t.cover_url ? <img src={t.cover_url} alt="" className="h-full w-full object-cover" /> : <Music className="h-5 w-5 text-brand-600" />}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900">{t.title}</p>
+                <p className="truncate text-xs text-slate-500">
+                  {t.artist}, {LANGUAGES[t.language] ?? t.language}, {t.duration_seconds}s{t.is_active ? "" : " (deleted)"}
+                </p>
+              </div>
+            </div>
+            <audio controls preload="none" src={t.audio_url} className="h-9 w-full md:w-64" />
+            <div className="flex justify-end gap-1">
+              <button onClick={() => setEditing(t)} className={`${iconButton} hover:text-brand-600`} aria-label={`Edit ${t.title}`}>
+                <Pencil className="h-4 w-4" />
+              </button>
+              {t.is_active ? (
+                <button onClick={() => hide(t)} className={`${iconButton} hover:text-red-600`} aria-label={`Delete ${t.title}`}>
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              ) : (
+                <button onClick={() => restore(t)} className={`${iconButton} hover:text-green-600`} aria-label={`Restore ${t.title}`} title="Restore">
+                  <Eye className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {editing && <TrackForm track={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () => void }) {
+  const [form, setForm] = useState<TrackInput>(() => {
+    if (!track) return EMPTY;
+    const { id, is_active, ...rest } = track;
+    return rest;
+  });
+  const [save, { isLoading, error }] = useSaveTrackMutation();
+
+  const set = (name: keyof TrackInput, value: string | number) =>
+    setForm((f) => ({ ...f, [name]: value }));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const result = await save({ id: track?.id, body: form });
+    if (!("error" in result)) onClose();
+  };
+
+  const input = (name: keyof TrackInput, label: string, props: Record<string, unknown> = {}) => (
+    <label className="block space-y-1 text-sm font-medium text-slate-700">
+      {label}
+      <input value={String(form[name] ?? "")} onChange={(e) => set(name, e.target.value)} className={field} {...props} />
+    </label>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+      <form onSubmit={submit} role="dialog" aria-modal="true" className="max-h-full w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-900">{track ? "Edit song" : "Add song"}</h2>
+          <button type="button" onClick={onClose} className={iconButton} aria-label="Close"><X className="h-5 w-5" /></button>
+        </div>
+        {input("title", "Title", { required: true, maxLength: 200 })}
+        {input("artist", "Artist", { required: true, maxLength: 200 })}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block space-y-1 text-sm font-medium text-slate-700">
+            Language
+            <select value={form.language} onChange={(e) => set("language", e.target.value)} className={field}>
+              {Object.entries(LANGUAGES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+            </select>
+          </label>
+          {input("genre", "Genre", { maxLength: 60 })}
+        </div>
+        {input("audio_url", "Audio URL (https)", { required: true, type: "url", pattern: "https://.*" })}
+        {form.audio_url.startsWith("https://") && (
+          <audio
+            controls
+            src={form.audio_url}
+            className="h-9 w-full"
+            onLoadedMetadata={(e) => {
+              const seconds = Math.round(e.currentTarget.duration);
+              if (Number.isFinite(seconds) && seconds > 0) set("duration_seconds", seconds);
+            }}
+          />
+        )}
+        {input("cover_url", "Cover image URL", { type: "url" })}
+        <label className="block space-y-1 text-sm font-medium text-slate-700">
+          Duration (seconds)
+          <input type="number" min={1} required value={form.duration_seconds || ""} onChange={(e) => set("duration_seconds", Number(e.target.value))} className={field} />
+        </label>
+        {input("license", "License (gaana use karne ka haq kahan se hai)", { required: true })}
+        {error && <p role="alert" className="text-sm text-red-600">{errorText(error)}</p>}
+        <button disabled={isLoading} className={`${primary} w-full`}>
+          {isLoading ? "Saving…" : track ? "Save changes" : "Add song"}
+        </button>
+      </form>
+    </div>
+  );
+}

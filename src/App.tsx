@@ -12,6 +12,8 @@ import { SessionsPage } from "@/pages/SessionsPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { NexaKnowledgePage } from "@/pages/NexaKnowledgePage";
 
+import { MusicPage } from "@/pages/MusicPage";
+
 export default function App() {
   return (
     <Routes>
@@ -30,6 +32,7 @@ export default function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/sessions" element={<SessionsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/music" element={<MusicPage />} />
           <Route path="/nexa" element={<NexaKnowledgePage />} />
         </Route>
       </Route>

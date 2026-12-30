@@ -4,6 +4,7 @@ import { useAppSelector } from "@/hooks/redux";
 
 const titles: Record<string, string> = {
   "/dashboard": "Dashboard",
+  "/music": "Music",
   "/nexa": "NEXA Knowledge",  
   "/sessions": "Sessions",
   "/profile": "Profile",
