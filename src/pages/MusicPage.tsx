@@ -40,6 +40,29 @@ function directAudioUrl(value: string): string {
 
 const STREAMING_SITES = /(youtube\.com|youtu\.be|spotify\.com|jiosaavn\.com|gaana\.com|instagram\.com)/i;
 
+// The API stores a duration, so it is read from the audio instead of being typed in.
+function readDuration(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const audio = new Audio();
+    const fail = () => reject(new Error("unplayable"));
+    const timer = setTimeout(fail, 20000);
+    const done = () => {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      clearTimeout(timer);
+      resolve(Math.max(1, Math.round(audio.duration)));
+    };
+    audio.preload = "metadata";
+    audio.onerror = () => { clearTimeout(timer); fail(); };
+    audio.onloadedmetadata = () => {
+      // Some formats (WebM) only report a length after seeking to the end.
+      if (audio.duration === Infinity) audio.currentTime = 1e101;
+      done();
+    };
+    audio.ondurationchange = done;
+    audio.src = url;
+  });
+}
+
 const field =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 const primary =
@@ -155,7 +178,7 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">{t.title}</p>
                 <p className="truncate text-xs text-slate-500">
-                  {t.artist}, {LANGUAGES[t.language] ?? t.language}, {t.duration_seconds}s{t.is_active ? "" : " (hidden)"}
+                  {t.artist}, {LANGUAGES[t.language] ?? t.language}{t.is_active ? "" : " (hidden)"}
                 </p>
               </div>
             </div>
@@ -203,6 +226,7 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
   const copying = uploading.isLoading || importing.isLoading;
   const copyError = uploading.error ?? importing.error;
   const [saved, setSaved] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const keep = async (request: Promise<{ data?: { url: string } }>) => {
     setSaved(false);
@@ -225,7 +249,22 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const result = await save({ id: track?.id, body: form });
+    let duration = form.duration_seconds;
+    if (!duration || form.audio_url !== track?.audio_url) {
+      setChecking(true);
+      try {
+        duration = await readDuration(form.audio_url);
+      } catch {
+        setBroken(form.audio_url);
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    const result = await save({
+      id: track?.id,
+      body: { ...form, duration_seconds: duration, license: form.license || "Not recorded" },
+    });
     if (!("error" in result)) onClose();
   };
 
@@ -255,10 +294,11 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
           {input("genre", "Genre", { maxLength: 60 })}
         </div>
         <label className="block space-y-1 text-sm font-medium text-slate-700">
-          Upload an audio file (MP3, M4A, AAC, WAV, OGG, Opus, FLAC or WebM, up to 25 MB)
+          Option 1: Upload a song (MP3, M4A, AAC, WAV, OGG, Opus, FLAC or WebM, up to 25 MB)
           <input type="file" accept="audio/*,.mp3,.m4a,.mp4,.aac,.wav,.ogg,.opus,.flac,.webm" disabled={copying} onChange={(e) => pickFile(e.target.files?.[0])} className={field} />
         </label>
-        {input("audio_url", "Audio URL (https)", {
+        <p className="text-center text-xs font-semibold uppercase text-slate-400">or</p>
+        {input("audio_url", "Option 2: Paste a song URL (https)", {
           required: true,
           type: "url",
           pattern: "https://.*",
@@ -283,27 +323,11 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
           <p role="alert" className="text-sm text-red-600">This link does not play audio. Try another link.</p>
         )}
         {form.audio_url.startsWith("https://") && !blocked && (
-          <audio
-            key={form.audio_url}
-            onError={() => setBroken(form.audio_url)}
-            controls
-            src={form.audio_url}
-            className="h-9 w-full"
-            onLoadedMetadata={(e) => {
-              const seconds = Math.round(e.currentTarget.duration);
-              if (Number.isFinite(seconds) && seconds > 0) set("duration_seconds", seconds);
-            }}
-          />
+          <audio key={form.audio_url} onError={() => setBroken(form.audio_url)} controls src={form.audio_url} className="h-9 w-full" />
         )}
-        {input("cover_url", "Cover image URL", { type: "url" })}
-        <label className="block space-y-1 text-sm font-medium text-slate-700">
-          Duration (seconds)
-          <input type="number" min={1} required value={form.duration_seconds || ""} onChange={(e) => set("duration_seconds", Number(e.target.value))} className={field} />
-        </label>
-        {input("license", "License (where your right to use this song comes from)", { required: true })}
         {error && <p role="alert" className="text-sm text-red-600">{errorText(error)}</p>}
-        <button disabled={isLoading || blocked || copying} className={`${primary} w-full`}>
-          {isLoading ? "Saving…" : track ? "Save changes" : "Add song"}
+        <button disabled={isLoading || blocked || copying || checking} className={`${primary} w-full`}>
+          {checking ? "Checking audio…" : isLoading ? "Saving…" : track ? "Save changes" : "Add song"}
         </button>
       </form>
     </div>
