@@ -42,8 +42,11 @@ export const musicApi = createApi({
       }),
       invalidatesTags: ["Tracks"],
     }),
-    deleteTrack: b.mutation<unknown, number>({
-      query: (id) => ({ url: `/api/music/admin/tracks/${id}`, method: "DELETE" }),
+    deleteTrack: b.mutation<unknown, { id: number; permanent?: boolean }>({
+      query: ({ id, permanent }) => ({
+        url: `/api/music/admin/tracks/${id}${permanent ? "?permanent=true" : ""}`,
+        method: "DELETE",
+      }),
       invalidatesTags: ["Tracks"],
     }),
   }),

@@ -1,6 +1,6 @@
 // src/pages/MusicPage.tsx
 import { FormEvent, useState } from "react";
-import { Eye, Music, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Eye, EyeOff, Music, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useAppDispatch } from "@/hooks/redux";
 import {
   MUSIC_KEY_STORAGE,
@@ -21,6 +21,22 @@ const EMPTY: TrackInput = {
   title: "", artist: "", language: "hi", genre: "",
   audio_url: "", cover_url: "", duration_seconds: 0, license: "",
 };
+
+// Share pages are turned into direct file links where the host allows it.
+function directAudioUrl(value: string): string {
+  const url = value.trim();
+  const drive = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/);
+  if (drive) return `https://drive.google.com/uc?export=download&id=${drive[1]}`;
+  if (/^https:\/\/(www\.)?dropbox\.com\//.test(url)) {
+    const link = new URL(url);
+    link.searchParams.delete("dl");
+    link.searchParams.set("raw", "1");
+    return link.toString();
+  }
+  return url;
+}
+
+const STREAMING_SITES = /(youtube\.com|youtu\.be|spotify\.com|jiosaavn\.com|gaana\.com|instagram\.com)/i;
 
 const field =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
@@ -94,7 +110,12 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
 
   const hide = (t: MusicTrack) => {
     if (confirm(`"${t.title}" delete karein? Users ko nahi dikhega, baad me restore kar sakte hain.`))
-      run(() => remove(t.id).unwrap());
+      run(() => remove({ id: t.id }).unwrap());
+  };
+
+  const destroy = (t: MusicTrack) => {
+    if (confirm(`"${t.title}" HAMESHA ke liye delete karein? Wapas nahi aayega, aur jin posts me ye laga hai wahan se bhi hat jayega.`))
+      run(() => remove({ id: t.id, permanent: true }).unwrap());
   };
 
   const restore = ({ id, ...body }: MusicTrack) =>
@@ -132,7 +153,7 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">{t.title}</p>
                 <p className="truncate text-xs text-slate-500">
-                  {t.artist}, {LANGUAGES[t.language] ?? t.language}, {t.duration_seconds}s{t.is_active ? "" : " (deleted)"}
+                  {t.artist}, {LANGUAGES[t.language] ?? t.language}, {t.duration_seconds}s{t.is_active ? "" : " (hidden)"}
                 </p>
               </div>
             </div>
@@ -142,14 +163,17 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
                 <Pencil className="h-4 w-4" />
               </button>
               {t.is_active ? (
-                <button onClick={() => hide(t)} className={`${iconButton} hover:text-red-600`} aria-label={`Delete ${t.title}`}>
-                  <Trash2 className="h-4 w-4" />
+                <button onClick={() => hide(t)} className={`${iconButton} hover:text-amber-600`} aria-label={`Hide ${t.title}`} title="Hide">
+                  <EyeOff className="h-4 w-4" />
                 </button>
               ) : (
                 <button onClick={() => restore(t)} className={`${iconButton} hover:text-green-600`} aria-label={`Restore ${t.title}`} title="Restore">
                   <Eye className="h-4 w-4" />
                 </button>
               )}
+              <button onClick={() => destroy(t)} className={`${iconButton} hover:text-red-600`} aria-label={`Delete ${t.title} permanently`} title="Delete permanently">
+                <Trash2 className="h-4 w-4" />
+              </button>
             </div>
           </li>
         ))}
@@ -167,6 +191,10 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
     return rest;
   });
   const [save, { isLoading, error }] = useSaveTrackMutation();
+
+  const [broken, setBroken] = useState("");
+  const blocked = STREAMING_SITES.test(form.audio_url);
+  const unplayable = broken !== "" && broken === form.audio_url;
 
   const set = (name: keyof TrackInput, value: string | number) =>
     setForm((f) => ({ ...f, [name]: value }));
@@ -202,9 +230,24 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
           </label>
           {input("genre", "Genre", { maxLength: 60 })}
         </div>
-        {input("audio_url", "Audio URL (https)", { required: true, type: "url", pattern: "https://.*" })}
-        {form.audio_url.startsWith("https://") && (
+        {input("audio_url", "Audio URL (https)", {
+          required: true,
+          type: "url",
+          pattern: "https://.*",
+          onChange: (e: React.ChangeEvent<HTMLInputElement>) => set("audio_url", directAudioUrl(e.target.value)),
+        })}
+        {blocked && (
+          <p role="alert" className="text-sm text-red-600">
+            YouTube, Spotify jaise links audio file nahi hote. Audio file ka direct link daalein.
+          </p>
+        )}
+        {unplayable && !blocked && (
+          <p role="alert" className="text-sm text-red-600">Is link se audio nahi chal raha. Doosra link try karein.</p>
+        )}
+        {form.audio_url.startsWith("https://") && !blocked && (
           <audio
+            key={form.audio_url}
+            onError={() => setBroken(form.audio_url)}
             controls
             src={form.audio_url}
             className="h-9 w-full"
@@ -221,7 +264,7 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
         </label>
         {input("license", "License (gaana use karne ka haq kahan se hai)", { required: true })}
         {error && <p role="alert" className="text-sm text-red-600">{errorText(error)}</p>}
-        <button disabled={isLoading} className={`${primary} w-full`}>
+        <button disabled={isLoading || blocked} className={`${primary} w-full`}>
           {isLoading ? "Saving…" : track ? "Save changes" : "Add song"}
         </button>
       </form>
