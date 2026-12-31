@@ -30,6 +30,17 @@ export const musicApi = createApi({
   }),
   tagTypes: ["Tracks"],
   endpoints: (b) => ({
+    uploadAudio: b.mutation<{ url: string }, File>({
+      query: (file) => ({
+        url: "/api/music/admin/upload",
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": "application/octet-stream" },
+      }),
+    }),
+    importAudio: b.mutation<{ url: string }, string>({
+      query: (url) => ({ url: "/api/music/admin/import", method: "POST", body: { url } }),
+    }),
     listTracks: b.query<{ tracks: MusicTrack[] }, void>({
       query: () => "/api/music/admin/tracks",
       providesTags: ["Tracks"],
@@ -52,4 +63,4 @@ export const musicApi = createApi({
   }),
 });
 
-export const { useListTracksQuery, useSaveTrackMutation, useDeleteTrackMutation } = musicApi;
+export const { useUploadAudioMutation, useImportAudioMutation, useListTracksQuery, useSaveTrackMutation, useDeleteTrackMutation } = musicApi;

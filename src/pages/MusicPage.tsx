@@ -8,6 +8,8 @@ import {
   TrackInput,
   musicApi,
   useDeleteTrackMutation,
+  useImportAudioMutation,
+  useUploadAudioMutation,
   useListTracksQuery,
   useSaveTrackMutation,
 } from "@/api/musicApi";
@@ -46,8 +48,8 @@ const iconButton = "rounded-lg p-2 text-slate-400 hover:bg-slate-100";
 
 function errorText(error: unknown): string {
   const e = error as { status?: unknown; data?: { detail?: string } };
-  if (e?.status === "FETCH_ERROR") return "Music server se connect nahi ho paya. Server chalu hai?";
-  return e?.data?.detail ?? "Kuch galat ho gaya.";
+  if (e?.status === "FETCH_ERROR") return "Could not connect to the music server. Is it running?";
+  return e?.data?.detail ?? "Something went wrong.";
 }
 
 export function MusicPage() {
@@ -70,9 +72,9 @@ export function MusicPage() {
       onSubmit={(e) => { e.preventDefault(); changeKey(draft.trim()); }}
       className="mx-auto max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6"
     >
-      <h2 className="text-lg font-semibold text-slate-900">Music admin key daalein</h2>
+      <h2 className="text-lg font-semibold text-slate-900">Enter the music admin key</h2>
       <p className="text-sm text-slate-500">
-        Wahi MUSIC_ADMIN_KEY jo music server par set hai. Ye sirf is browser tab me rehti hai.
+        Use the MUSIC_ADMIN_KEY set on the music server. It is kept only in this browser tab.
       </p>
       <input type="password" required value={draft} onChange={(e) => setDraft(e.target.value)} className={field} aria-label="Music admin key" />
       <button className={`${primary} w-full`}>Open library</button>
@@ -93,7 +95,7 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
     return (
       <div className="mx-auto max-w-md space-y-3 rounded-2xl border border-red-200 bg-red-50 p-6">
         <p className="text-sm text-red-700">{errorText(error)}</p>
-        <button onClick={onForgetKey} className={primary}>Key dobara daalein</button>
+        <button onClick={onForgetKey} className={primary}>Enter the key again</button>
       </div>
     );
   }
@@ -109,12 +111,12 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
   };
 
   const hide = (t: MusicTrack) => {
-    if (confirm(`"${t.title}" delete karein? Users ko nahi dikhega, baad me restore kar sakte hain.`))
+    if (confirm(`"${t.title}" will be hidden from users. You can restore it later. Continue?`))
       run(() => remove({ id: t.id }).unwrap());
   };
 
   const destroy = (t: MusicTrack) => {
-    if (confirm(`"${t.title}" HAMESHA ke liye delete karein? Wapas nahi aayega, aur jin posts me ye laga hai wahan se bhi hat jayega.`))
+    if (confirm(`"${t.title}" will be deleted permanently and removed from any posts that use it. This cannot be undone. Continue?`))
       run(() => remove({ id: t.id, permanent: true }).unwrap());
   };
 
@@ -126,7 +128,7 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Gaana ya artist dhundein" className={`${field} pl-9`} aria-label="Search" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search song or artist" className={`${field} pl-9`} aria-label="Search" />
         </label>
         <select value={language} onChange={(e) => setLanguage(e.target.value)} className={`${field} sm:w-44`} aria-label="Language filter">
           <option value="">All languages</option>
@@ -142,7 +144,7 @@ function Library({ onForgetKey }: { onForgetKey: () => void }) {
       <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {isLoading && <li className="p-6 text-sm text-slate-500">Loading…</li>}
         {!isLoading && tracks.length === 0 && (
-          <li className="p-6 text-sm text-slate-500">Koi gaana nahi mila. "Add song" se naya daalein.</li>
+          <li className="p-6 text-sm text-slate-500">No songs found. Use "Add song" to add one.</li>
         )}
         {tracks.map((t) => (
           <li key={t.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
@@ -196,6 +198,28 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
   const blocked = STREAMING_SITES.test(form.audio_url);
   const unplayable = broken !== "" && broken === form.audio_url;
 
+  const [upload, uploading] = useUploadAudioMutation();
+  const [importLink, importing] = useImportAudioMutation();
+  const copying = uploading.isLoading || importing.isLoading;
+  const copyError = uploading.error ?? importing.error;
+  const [saved, setSaved] = useState(false);
+
+  const keep = async (request: Promise<{ data?: { url: string } }>) => {
+    setSaved(false);
+    const { data } = await request;
+    if (data) {
+      set("audio_url", data.url);
+      setSaved(true);
+    }
+  };
+
+  const pickFile = (file?: File) => {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) return alert("The file must be 25 MB or smaller.");
+    importing.reset();
+    keep(upload(file));
+  };
+
   const set = (name: keyof TrackInput, value: string | number) =>
     setForm((f) => ({ ...f, [name]: value }));
 
@@ -230,19 +254,33 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
           </label>
           {input("genre", "Genre", { maxLength: 60 })}
         </div>
+        <label className="block space-y-1 text-sm font-medium text-slate-700">
+          Upload an audio file (MP3, M4A, AAC, WAV, OGG, Opus, FLAC or WebM, up to 25 MB)
+          <input type="file" accept="audio/*,.mp3,.m4a,.mp4,.aac,.wav,.ogg,.opus,.flac,.webm" disabled={copying} onChange={(e) => pickFile(e.target.files?.[0])} className={field} />
+        </label>
         {input("audio_url", "Audio URL (https)", {
           required: true,
           type: "url",
           pattern: "https://.*",
           onChange: (e: React.ChangeEvent<HTMLInputElement>) => set("audio_url", directAudioUrl(e.target.value)),
         })}
+        <button
+          type="button"
+          disabled={copying || blocked || !form.audio_url.startsWith("https://")}
+          onClick={() => { uploading.reset(); keep(importLink(form.audio_url)); }}
+          className="text-sm font-semibold text-brand-600 disabled:opacity-40"
+        >
+          {copying ? "Saving…" : "Save the audio from this link to my storage"}
+        </button>
+        {saved && !copying && <p className="text-sm text-green-600">The audio was saved to your storage.</p>}
+        {copyError && !copying && <p role="alert" className="text-sm text-red-600">{errorText(copyError)}</p>}
         {blocked && (
           <p role="alert" className="text-sm text-red-600">
-            YouTube, Spotify jaise links audio file nahi hote. Audio file ka direct link daalein.
+            Links from YouTube, Spotify and similar sites are not audio files. Enter a direct link to an audio file.
           </p>
         )}
         {unplayable && !blocked && (
-          <p role="alert" className="text-sm text-red-600">Is link se audio nahi chal raha. Doosra link try karein.</p>
+          <p role="alert" className="text-sm text-red-600">This link does not play audio. Try another link.</p>
         )}
         {form.audio_url.startsWith("https://") && !blocked && (
           <audio
@@ -262,9 +300,9 @@ function TrackForm({ track, onClose }: { track: MusicTrack | null; onClose: () =
           Duration (seconds)
           <input type="number" min={1} required value={form.duration_seconds || ""} onChange={(e) => set("duration_seconds", Number(e.target.value))} className={field} />
         </label>
-        {input("license", "License (gaana use karne ka haq kahan se hai)", { required: true })}
+        {input("license", "License (where your right to use this song comes from)", { required: true })}
         {error && <p role="alert" className="text-sm text-red-600">{errorText(error)}</p>}
-        <button disabled={isLoading || blocked} className={`${primary} w-full`}>
+        <button disabled={isLoading || blocked || copying} className={`${primary} w-full`}>
           {isLoading ? "Saving…" : track ? "Save changes" : "Add song"}
         </button>
       </form>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { UserListModal } from "@/components/UserListModal"; 
-// ✅ IMPORT FIX: ContentModal default export hai, isliye curly braces {} nahi lagenge
+// ContentModal is a default export, so it is imported without curly braces.
 import ContentModal from "@/components/ContentModal"; 
 import {
   Users, UserCheck, UserPlus, AlertTriangle, FileText, Video, Zap,

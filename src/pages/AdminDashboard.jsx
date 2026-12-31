@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-// Path apne project ke hisaab se check kar lein
+// Check that the path matches your project.
 import ContentModal from '../components/ContentModal'; 
 import { fetchContentStats } from '../api/adminApi';
 
